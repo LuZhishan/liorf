@@ -63,7 +63,7 @@ typedef pcl::PointXYZI PointType;
 // <!-- liorf_localization_yjz_lucky_boy -->
 std::shared_ptr<CommonLib::common_lib> common_lib_;
 
-enum class SensorType { VELODYNE, OUSTER, LIVOX, ROBOSENSE, MULRAN};
+enum class SensorType { VELODYNE, OUSTER, LIVOX, ROBOSENSE, MULRAN, LIVOX_CUSTOM};
 
 class ParamServer
 {
@@ -112,6 +112,7 @@ public:
     float imuAccBiasN;
     float imuGyrBiasN;
     float imuGravity;
+    float imuAccScale;
     float imuRPYWeight;
     vector<double> extRotV;
     vector<double> extRPYV;
@@ -194,10 +195,15 @@ public:
         else if (sensorStr == "mulran")
         {
             sensor = SensorType::MULRAN;
-        } 
+        }
+        else if (sensorStr == "livox_custom")
+        {
+            // livox_ros_driver2/CustomMsg input, e.g. Livox MID360
+            sensor = SensorType::LIVOX_CUSTOM;
+        }
         else {
             ROS_ERROR_STREAM(
-                "Invalid sensor type (must be either 'velodyne' or 'ouster' or 'livox' or 'robosense' or 'mulran'): " << sensorStr);
+                "Invalid sensor type (must be either 'velodyne' or 'ouster' or 'livox' or 'robosense' or 'mulran' or 'livox_custom'): " << sensorStr);
             ros::shutdown();
         }
 
@@ -215,6 +221,7 @@ public:
         nh.param<float>("liorf/imuAccBiasN", imuAccBiasN, 0.0002);
         nh.param<float>("liorf/imuGyrBiasN", imuGyrBiasN, 0.00003);
         nh.param<float>("liorf/imuGravity", imuGravity, 9.80511);
+        nh.param<float>("liorf/imuAccScale", imuAccScale, 1.0);
         nh.param<float>("liorf/imuRPYWeight", imuRPYWeight, 0.01);
         nh.param<vector<double>>("liorf/extrinsicRot", extRotV, vector<double>());
         nh.param<vector<double>>("liorf/extrinsicRPY", extRPYV, vector<double>());
@@ -259,7 +266,8 @@ public:
         sensor_msgs::Imu imu_out = imu_in;
         // rotate acceleration
         Eigen::Vector3d acc(imu_in.linear_acceleration.x, imu_in.linear_acceleration.y, imu_in.linear_acceleration.z);
-        acc = extRot * acc;
+        // 统一为 m/s^2（如 Livox 内置 IMU 输出单位为 g，需设 imuAccScale 为重力加速度）
+        acc = extRot * acc * imuAccScale;
         imu_out.linear_acceleration.x = acc.x();
         imu_out.linear_acceleration.y = acc.y();
         imu_out.linear_acceleration.z = acc.z();
