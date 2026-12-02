@@ -391,6 +391,8 @@ public:
       // save key frame transformations
       pcl::io::savePCDFileBinary(saveMapDirectory + "/trajectory.pcd", *cloudKeyPoses3D);
       pcl::io::savePCDFileBinary(saveMapDirectory + "/transformations.pcd", *cloudKeyPoses6D);
+      // scan-context db of the keyframes (for liorf_localization global relocalization)
+      saveScanContextDB(saveMapDirectory + "/ScanContext.txt");
       // extract global point cloud map
 
       pcl::PointCloud<PointType>::Ptr globalSurfCloud(new pcl::PointCloud<PointType>());
@@ -429,6 +431,41 @@ public:
       cout << "Saving map to pcd files completed\n" << endl;
 
       return true;
+    }
+
+    // One keyframe per line: x y z roll pitch yaw  followed by PC_NUM_RING x PC_NUM_SECTOR bin heights (row-major, meters).
+    // scManager holds exactly one descriptor per keyframe of cloudKeyPoses6D (built in saveKeyFramesAndFactor).
+    void saveScanContextDB(const std::string& file)
+    {
+      if (scManager.polarcontexts_.size() != cloudKeyPoses6D->size())
+      {
+        ROS_WARN_STREAM("scan-context db size " << scManager.polarcontexts_.size() << " != keyframe count " << cloudKeyPoses6D->size() << ", skip " << file);
+        return;
+      }
+
+      std::ofstream ofs(file);
+      if (!ofs)
+      {
+        ROS_ERROR_STREAM("cannot open " << file << " for writing");
+        return;
+      }
+
+      const int numRing = scManager.PC_NUM_RING, numSector = scManager.PC_NUM_SECTOR;
+      ofs << "# keyframe pose (x y z roll pitch yaw) + " << numRing << "x" << numSector << " scan-context bins (row-major, m), one keyframe per line\n";
+      ofs << std::fixed << std::setprecision(4);
+      for (size_t i = 0; i < cloudKeyPoses6D->size(); i++)
+      {
+        const PointTypePose& pose = cloudKeyPoses6D->points[i];
+        const Eigen::MatrixXd& sc = scManager.polarcontexts_[i];
+        ofs << pose.x << " " << pose.y << " " << pose.z << " " << pose.roll << " " << pose.pitch << " " << pose.yaw;
+        for (int r = 0; r < numRing; r++)
+          for (int c = 0; c < numSector; c++)
+            ofs << " " << sc(r, c);
+        ofs << "\n";
+      }
+      ofs.close();
+
+      cout << "Saved scan-context db (" << cloudKeyPoses6D->size() << " keyframes) to " << file << endl;
     }
 
     void visualizeGlobalMapThread()
